@@ -6,7 +6,6 @@ use Fromholdio\SVGenius\SVGeniusTrait;
 use SilverStripe\Assets\Image;
 use SilverStripe\Assets\Storage\AssetContainer;
 use SilverStripe\Assets\Util;
-use SVG\SVG as SVGParser;
 
 class SVGImage extends Image
 {
@@ -16,14 +15,6 @@ class SVGImage extends Image
     private static $singular_name = 'SVG image';
     private static $plural_name = 'SVG images';
 
-    public function __construct($record = null, $isSingleton = false, $queryParams = [])
-    {
-        parent::__construct($record, $isSingleton, $queryParams);
-        if ($this->File->exists()) {
-            $this->initSVGFromString($this->File->getString(), false);
-        }
-    }
-
     public function onBeforeWrite(): void
     {
         $sanitisedString = $this->sanitiseSVGString($this->File->getString());
@@ -31,7 +22,7 @@ class SVGImage extends Image
             $sanitisedString,
             $this->File->getFilename()
         );
-        $this->svg = SVGParser::fromString($sanitisedString);
+        $this->svg = $sanitisedString;
         parent::onBeforeWrite();
     }
 
@@ -58,6 +49,14 @@ class SVGImage extends Image
         return parent::setFromString($data, $filename, $hash, $variant, $config);
     }
 
+
+    protected function getSVGString(): ?string
+    {
+        if (is_null($this->svg)) {
+            $this->initSVGFromString($this->getString(), false);
+        }
+        return $this->svg;
+    }
 
     public function getImageTag(): string
     {

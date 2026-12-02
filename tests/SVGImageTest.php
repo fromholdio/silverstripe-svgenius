@@ -2,6 +2,7 @@
 
 namespace Fromholdio\SVGenius\Tests;
 
+use Dom\HTMLDocument;
 use Fromholdio\SVGenius\Model\SVGImage;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -67,6 +68,34 @@ class SVGImageTest extends SapphireTest
         } catch (ValidationException $exception) {
             $this->assertSame([], $this->getStoredSVGs());
         }
+    }
+
+    public function testInlineOutputKeepsStyleTextInert(): void
+    {
+        if (!class_exists(HTMLDocument::class)) {
+            $this->markTestSkipped('Needs the HTML parser added in PHP 8.4.');
+        }
+
+        $image = SVGImage::create();
+        $image->setFromString(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"><style>/* ]]&gt; &lt;/style&gt;&lt;foo/&gt; */ .a &gt; path[d] { fill: red; }</style><g class="a"><path d="M0 0h10"/></g></svg>',
+            'icon.svg'
+        );
+        $image->write();
+        $image->publishSingle();
+
+        $image = SVGImage::get()->byID($image->ID)->ScaleWidth(28);
+        $inline = $image->obj('Inline')->forTemplate();
+        $html = HTMLDocument::createFromString('<!DOCTYPE html><body>' . $inline . '</body>', LIBXML_NOERROR);
+
+        $this->assertSame($image->getInline(), $inline);
+        $this->assertSame(0, $html->querySelectorAll('foo')->length);
+        $this->assertSame(
+            '/* ]]> </style><foo/> */ .a > path[d] { fill: red; }',
+            $html->querySelector('svg style')->textContent
+        );
+        $this->assertSame('28', $html->querySelector('svg')->getAttribute('width'));
+        $this->assertSame('56', $html->querySelector('svg')->getAttribute('height'));
     }
 
     protected function getStoredSVGs(): array

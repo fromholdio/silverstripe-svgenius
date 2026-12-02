@@ -14,8 +14,7 @@
   }],
   "require": {
     "silverstripe/framework": "^6.0.0",
-    "enshrined/svg-sanitize": "^1.1.1",
-    "meyfa/php-svg": "^0.16.1"
+    "enshrined/svg-sanitize": "^1.1.1"
   },
   "autoload": {
     "psr-4": {

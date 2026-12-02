@@ -2,22 +2,24 @@
 
 namespace Fromholdio\SVGenius;
 
+use DOMDocument;
 use enshrined\svgSanitize\Sanitizer;
+use Psr\Log\LoggerInterface;
 use SilverStripe\Assets\Storage\AssetContainer;
+use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Core\Validation\ValidationException;
-use SVG\SVG as SVGParser;
 
 trait SVGeniusTrait
 {
     private static $casting = [
-        'Inline' => 'HTMLText',
+        'Inline' => 'HTMLFragment',
         'Tag' => 'HTMLFragment',
         'getTag' => 'HTMLFragment',
         'ImageTag' => 'HTMLFragment',
         'getImageTag' => 'HTMLFragment',
     ];
 
-    private ?SVGParser $svg;
+    private ?string $svg = null;
 
     protected ?int $width = null;
     protected ?int $height = null;
@@ -26,7 +28,7 @@ trait SVGeniusTrait
 
     protected function initSVGFromPath(string $path, bool $doSanitise = true): void
     {
-        $string = file_exists($path) ? SVGParser::fromFile($path)->toXMLString() : null;
+        $string = file_exists($path) ? file_get_contents($path) : null;
         $this->initSVGFromString($string, $doSanitise);
     }
 
@@ -39,7 +41,7 @@ trait SVGeniusTrait
             if ($doSanitise) {
                 $string = $this->sanitiseSVGString($string);
             }
-            $this->svg = SVGParser::fromString($string);
+            $this->svg = $string;
         }
     }
 
@@ -58,45 +60,63 @@ trait SVGeniusTrait
     }
 
 
+    protected function getSVGString(): ?string
+    {
+        return $this->svg;
+    }
+
+    protected function getSVGDocument(): ?DOMDocument
+    {
+        $string = $this->getSVGString();
+        if (empty($string)) return null;
+
+        $document = new DOMDocument();
+        $doUseInternalErrors = libxml_use_internal_errors(true);
+        $isLoaded = $document->loadXML($string, LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($doUseInternalErrors);
+        return $isLoaded ? $document : null;
+    }
+
+
     public function getInline(): ?string
     {
-        if (empty($this->svg)) return null;
+        if (empty($this->getSVGString())) return null;
 
-        $svg = $this->svg;
-        $doc = $svg->getDocument();
-        $doc->setWidth($this->getWidth());
-        $doc->setHeight($this->getHeight());
-        $extraCSSClasses = $this->getExtraCSSClasses();
-        if (!empty($extraCSSClasses)) {
-            $doc->setAttribute('class', $extraCSSClasses);
+        $inline = null;
+        $root = $this->getSVGDocument()?->documentElement;
+        if (!empty($root)) {
+            $root->setAttribute('width', (string) $this->getWidth());
+            $root->setAttribute('height', (string) $this->getHeight());
+            $extraCSSClasses = $this->getExtraCSSClasses();
+            if (!empty($extraCSSClasses)) {
+                $root->setAttribute('class', $extraCSSClasses);
+            }
+            $root->removeAttribute('id');
+
+            $sanitiser = new Sanitizer();
+            $sanitiser->removeXMLTag(true);
+            $inline = $sanitiser->sanitize($root->ownerDocument->saveXML());
         }
-        $doc->removeAttribute('id');
 
-//        $token = Tokenator::generate_tokenator(5);
-//        $title = $this->getField('Title') ?? 'My title';
-//        $altText = $this->getField('AltText') ?? 'asdf asdlf asdfklj';
-//        $titleNode = new SVGTitle($title);
-//        $titleNode->setAttribute('id', $token . '-id');
-//        $descNode = new SVGDesc();
-//        $descNode->setValue($altText);
-//        $descNode->setAttribute('id', $token . '-desc');
-//        $doc->setAttribute('aria-labelledby', $token . '-id ' . $token . '-desc');
-//        $doc->setAttribute('role', 'img');
-//        $doc->addChild($descNode, 0);
-//        $doc->addChild($titleNode, 0);
-
-        return $svg->toXMLString();
+        if (empty($inline)) {
+            Injector::inst()->get(LoggerInterface::class)->warning(
+                static::class . ' could not render its SVG inline.'
+            );
+            return null;
+        }
+        return $inline;
     }
 
     public function getTag(): string
     {
-        if (empty($this->svg)) return '';
+        if (empty($this->getSVGString())) return '';
         return (string) $this->renderWith('DBFile_svg');
     }
 
     public function getImageTag()
     {
-        if (empty($this->svg)) return null;
+        if (empty($this->getSVGString())) return null;
         return parent::getTag();
     }
 
@@ -146,12 +166,12 @@ trait SVGeniusTrait
 
     public function getWidth(): int
     {
-        return $this->width ?? (int) $this->svg?->getDocument()->getWidth();
+        return $this->width ?? (int) $this->getSVGDocument()?->documentElement->getAttribute('width');
     }
 
     public function getHeight(): int
     {
-        return $this->height ?? (int) $this->svg?->getDocument()->getHeight();
+        return $this->height ?? (int) $this->getSVGDocument()?->documentElement->getAttribute('height');
     }
 
 

@@ -65,7 +65,7 @@ class SVGImage extends Image
 
     public function Thumbnail($width, $height): AssetContainer
     {
-        return $this->resizeByRatio($width, $height);
+        return $this->resizeRatio($width, $height);
     }
 
     public function manipulate($variant, $callback): AssetContainer
